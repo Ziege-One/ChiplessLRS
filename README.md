@@ -175,12 +175,12 @@ with ESP-IDF 6.1.1 (GCC 15.2). Their bootloader and partition table are those of
 <summary>SHA-256 of the images</summary>
 
 ```
-c33977881f864a93345088cdf66d9406d75610e36abddb1b5a7b69b74f5161cb  ChiplessLRS-joystick-full.bin
-18171b5ddaa63f3cc0e47d3aa27f19635423248e33648ddce189c0c50695473a  ChiplessLRS-joystick-app.bin
-4ded9e1823747ab50ca393c5acade6f71aa197767872307b9700ecc828f7e25d  ChiplessLRS-full.bin
-1b5cebff06d13f4b66655dc7e7781bd0a4095f5914a19510b9befc806ab70416  ChiplessLRS-app.bin
-e58ed11e54d834adf8daa94530931c3d9c45b531d56eb0ad431f0b87143796ab  ChiplessLRS-C3-full.bin
-e4ad91404d682a28c03ef0204335ea2763d8b98b1fcb183a0dc36f2a19abe765  ChiplessLRS-C3-app.bin
+ef8eae3aee25de0ae63fe8c869a836179b75dfadd67c760d14ea229461889351  ChiplessLRS-joystick-full.bin
+4c267be4bf2f86ab514c9aa73b00f664d0cebd987f0eb1e74035e0464da8e76a  ChiplessLRS-joystick-app.bin
+42d6c59e4b0ec5ff4ad25d0a909f8a1c4b524eb5008b9b0b4cd1d6dd19177198  ChiplessLRS-full.bin
+fee611be8ccacc71373ef7f893d2fd1dc2423504aa5115afbce78bcaf94cb83b  ChiplessLRS-app.bin
+a7c12a7b984d4112faa9c1d1267337d5d0eba29d2e3e58671788e0507d19532f  ChiplessLRS-C3-full.bin
+a49a438ea37cd8446b55ac2a8f96c368b33c25d3ec834a9c185ef61204dab38e  ChiplessLRS-C3-app.bin
 b0aac73e99674fa29ca8e73e65267ca94f5e78094e3c3725e6aec245d51193f3  ChiplessLRS-boot.bin
 7f87c8866046fee9ff45e6bbf67c6afa0a3eaaacbcf838a7f852970e66f161f9  ChiplessLRS-C3-boot.bin
 ```
