@@ -274,6 +274,10 @@ static void elrs_send(const int8_t *iq, unsigned pairs, unsigned sf, int center_
     }
     int64_t begin = esp_timer_get_time();
     unsigned found = lora_rx_decode(iq, pairs, sf, packets, ELRS_MAX_PACKETS, scratch), usable = 0;
+    if (!found) {
+        lora_rx_mirror(!lora_rx_mirrored());
+        found = lora_rx_decode(iq, pairs, sf, packets, ELRS_MAX_PACKETS, scratch);
+    }
     unsigned decode_us = (unsigned)(esp_timer_get_time() - begin);
     heap_caps_free(scratch);
     for (unsigned i = 0; i < found; i++) usable += !packets[i].failed;

@@ -154,6 +154,9 @@ static bool follow_acquire(follow_t *f, int64_t end) {
             continue;
         }
         unsigned found = lora_rx_decode((const int8_t *)f->wide, 80000, f->sf, packets, 8, f->scratch);
+        bool heard = false;
+        for (unsigned i = 0; i < found; i++) heard |= !packets[i].failed;
+        if (!heard) lora_rx_mirror(!lora_rx_mirrored()); /* the binding phrase decides which way the chirps go */
         for (unsigned i = 0; i < found; i++) {
             const lora_packet_t *p = &packets[i];
             const uint8_t *d = p->data;

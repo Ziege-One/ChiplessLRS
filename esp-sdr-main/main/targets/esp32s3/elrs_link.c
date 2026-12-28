@@ -1,6 +1,13 @@
 /* See elrs_link.h. Follows FHSS.cpp and OTA.cpp of ExpressLRS 4.1.0. */
 #include "elrs_link.h"
 
+#include <string.h>
+
+#define UPLINK_RESTART 14 /* part number with which the transmitter starts over */
+#define UPLINK_PATIENCE 4
+#define DOWNLINK_AGAIN 127 /* the same towards the transmitter */
+#define DOWNLINK_TRIES 20
+#define PART_BYTES 5
 #define CHANNELS 80
 #define OTA_VERSION 4
 #define CRC_POLY 0x2e57
@@ -60,10 +67,81 @@ void elrs_sync_settings(const uint8_t data[8], unsigned *denominator, bool *hybr
     *hybrid = data[4] & 1;
 }
 
+unsigned elrs_uplink(elrs_uplink_t *u, const uint8_t data[8]) {
+    const unsigned part = data[1] & 127;
+    if (part == UPLINK_RESTART) {
+        u->parts = 0;
+        if (u->restarting && !u->told) return 0;
+        u->restarting = true;
+        u->told = 0;
+        u->confirm = !u->confirm;
+        return 0;
+    }
+    u->restarting = false;
+    unsigned at = u->parts, length = 0;
+    if (!part && at) { /* the last one */
+        length = (at + 1) * PART_BYTES;
+        u->parts = 0;
+    } else if (part && part == at + 1)
+        u->parts++;
+    else if (part == 1 && at > 1) { /* a new message in place of an unfinished one */
+        at = 0;
+        u->parts = 1;
+    } else if (part == 1 && at == 1 && u->told >= UPLINK_PATIENCE)
+        at = 0; /* it waits for the other value, as it can when only this receiver was restarted */
+    else
+        return 0;
+    memcpy(u->message + at * PART_BYTES, data + 2, PART_BYTES);
+    u->told = 0;
+    u->confirm = !u->confirm;
+    return length;
+}
+
+bool elrs_downlink_put(elrs_downlink_t *d, const uint8_t *message, unsigned length) {
+    if (d->state != DOWNLINK_IDLE || length <= PART_BYTES || length > sizeof(d->message)) return false;
+    memcpy(d->message, message, length);
+    d->length = (uint8_t)length;
+    d->offset = d->tries = 0;
+    d->part = 1;
+    d->state = DOWNLINK_WAITING;
+    return true;
+}
+
+void elrs_downlink_heard(elrs_downlink_t *d, const uint8_t data[8]) {
+    const bool bit = data[6] >> 6 & 1;
+    if (d->state == DOWNLINK_SENDING) {
+        if (bit != d->expected) return;
+        d->offset += PART_BYTES;
+        d->part++;
+        d->tries = 0;
+        d->state = d->offset < d->length ? DOWNLINK_WAITING : DOWNLINK_IDLE;
+    } else if (d->state == DOWNLINK_RESTART && bit == d->expected)
+        d->state = DOWNLINK_IDLE;
+    if (d->state != DOWNLINK_RESTART) d->expected = !bit;
+}
+
+void elrs_downlink_part(elrs_downlink_t *d, uint8_t data[8], const uint8_t uid[4], uint8_t nonce, bool confirm) {
+    if (d->state == DOWNLINK_WAITING) d->state = DOWNLINK_SENDING;
+    if (d->state == DOWNLINK_SENDING && d->tries++ >= DOWNLINK_TRIES) d->state = DOWNLINK_RESTART;
+    memset(data, 0, 8);
+    data[0] = 1; /* data */
+    if (d->state == DOWNLINK_RESTART)
+        data[1] = DOWNLINK_AGAIN;
+    else {
+        const unsigned left = d->length - d->offset;
+        data[1] = left > PART_BYTES ? d->part : 0;
+        memcpy(data + 2, d->message + d->offset, left > PART_BYTES ? PART_BYTES : left);
+    }
+    if (confirm) data[1] |= 128;
+    const unsigned crc = crc14(data, uid, nonce);
+    data[0] |= (uint8_t)(crc >> 8 << 2);
+    data[7] = (uint8_t)crc;
+}
+
 void elrs_link_stats(uint8_t data[8], const uint8_t uid[4], uint8_t nonce, unsigned quality, unsigned weakness_dbm,
-                     int snr_db) {
+                     int snr_db, bool confirm) {
     data[0] = 0; /* link statistics */
-    data[1] = 0; /* no telemetry data with them, nothing to acknowledge */
+    data[1] = confirm ? 128 : 0; /* no telemetry data with them */
     data[2] = data[3] = (uint8_t)(weakness_dbm & 127);
     data[3] |= 128; /* the model matches */
     data[4] = (uint8_t)(quality & 127);

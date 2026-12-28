@@ -7,6 +7,11 @@
  * Keep the marker and JSON together so packaging cannot substitute metadata. */
 static const char version_record[] = ESP_SDR_VERSION_RECORD;
 
+void burst_version_short(char revision[8]) {
+    memcpy(revision, version_record + sizeof("ESP-SDR-VERSION:{\"revision\":\"") - 1, 7);
+    revision[7] = 0;
+}
+
 bool burst_version_command(const char *line) {
     if (strcmp(line, "VERSION?")) return false;
     const char *json = version_record + sizeof("ESP-SDR-VERSION:") - 1;

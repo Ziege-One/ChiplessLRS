@@ -20,6 +20,11 @@ typedef struct {
 /* Bytes of scratch memory lora_rx_decode needs for a spreading factor, 0 if unsupported. */
 uint32_t lora_rx_scratch(unsigned sf);
 
+/* ExpressLRS sends its chirps mirrored, falling instead of rising, for about half of all binding
+ * phrases. This selects which of the two the decoders look for. */
+void lora_rx_mirror(bool on);
+bool lora_rx_mirrored(void);
+
 /* Decode up to max packets from n signed (I, -Q) byte pairs at 2 MS/s. Returns the number
  * found, including those with failed codewords. scratch must be 16-byte aligned. */
 unsigned lora_rx_decode(const int8_t *iq, uint32_t n, unsigned sf, lora_packet_t *out, unsigned max,

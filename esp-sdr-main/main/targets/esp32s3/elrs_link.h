@@ -26,7 +26,37 @@ void elrs_sync_settings(const uint8_t data[8], unsigned *denominator, bool *hybr
 void elrs_channels(const uint8_t data[8], uint8_t nonce, bool hybrid, uint16_t us[ELRS_CHANNELS]);
 /* The same in CRSF units, 172 to 1811. They are never 0. */
 void elrs_channels_crsf(const uint8_t data[8], uint8_t nonce, bool hybrid, uint16_t crsf[ELRS_CHANNELS]);
-/* Makes the telemetry packet with link statistics for the slot with this nonce: link quality in percent, signal strength as a
- * positive number of dB below 1 mW, signal to noise ratio. */
+/* The transmitter repeats each part of a message, and sends only half as many stick packets
+ * meanwhile, until the receiver confirms it by changing one bit in its telemetry. This keeps that
+ * bit, as StubbornReceiver of ExpressLRS does, except that a repeated part does not change it
+ * again: this receiver answers less often, so repeats are common. */
+typedef struct {
+    uint8_t message[70];
+    uint8_t parts; /* received of the current message */
+    bool confirm;
+    bool restarting;
+    uint8_t told; /* how often the bit was sent since it last changed */
+} elrs_uplink_t;
+/* Takes a data packet with the right CRC. When it completes a message this returns its length,
+ * rounded up to whole parts, or else 0. */
+unsigned elrs_uplink(elrs_uplink_t *u, const uint8_t data[8]);
+/* A message to the transmitter, in parts that it confirms in the same way with a bit in every
+ * stick packet. Follows StubbornSender of ExpressLRS. Zero is a valid initial state. */
+typedef struct {
+    uint8_t message[64];
+    uint8_t length, offset, part, tries;
+    enum { DOWNLINK_IDLE, DOWNLINK_WAITING, DOWNLINK_SENDING, DOWNLINK_RESTART } state;
+    bool expected; /* the bit that will confirm the part being sent */
+} elrs_downlink_t;
+/* Queue a message of 6 to 64 bytes. False if another is still on its way. */
+bool elrs_downlink_put(elrs_downlink_t *d, const uint8_t *message, unsigned length);
+/* Takes a stick packet with the right CRC. */
+void elrs_downlink_heard(elrs_downlink_t *d, const uint8_t data[8]);
+/* Makes the telemetry packet with the next part. Until the state is DOWNLINK_IDLE no link
+ * statistics may be sent, because the transmitter would take them for the last part. */
+void elrs_downlink_part(elrs_downlink_t *d, uint8_t data[8], const uint8_t uid[4], uint8_t nonce, bool confirm);
+/* Makes the telemetry packet with link statistics for the slot with this nonce: link quality in
+ * percent, signal strength as a positive number of dB below 1 mW, signal to noise ratio, and the
+ * bit that confirms data from the transmitter. */
 void elrs_link_stats(uint8_t data[8], const uint8_t uid[4], uint8_t nonce, unsigned quality, unsigned weakness_dbm,
-                     int snr_db);
+                     int snr_db, bool confirm);

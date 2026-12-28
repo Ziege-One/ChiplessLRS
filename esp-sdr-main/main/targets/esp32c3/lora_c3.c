@@ -21,6 +21,7 @@
 static int16_t cosine[TURN]; /* Q14 */
 static uint8_t reversed[CHIPS];
 static int32_t table_cfo;
+static bool mirrored; /* inside this file a mirrored signal and its carrier offset are mirrored back */
 typedef struct { int16_t re, im; } ci16_t;
 typedef struct { int32_t re, im; } ci32_t;
 static ci16_t ups[CHIPS], downs[CHIPS], twiddle[CHIPS / 2];
@@ -37,6 +38,9 @@ static void set_cfo(int32_t cfo) {
         downs[t] = unit(carrier + chirp);
     }
 }
+void lora_mirror(bool on) { mirrored = on; }
+bool lora_mirrored(void) { return mirrored; }
+
 void lora_init(void) {
     for (int i = 0; i < TURN; i++) cosine[i] = (int16_t)lrintf(16384 * cosf(6.2831853f * i / TURN));
     for (int i = 0; i < CHIPS; i++) {
@@ -134,6 +138,7 @@ static symbol_t IRAM_ATTR symbol(const uint32_t *iq, uint32_t n, int32_t at, boo
         const int32_t re = i0 - (q1 >> 10), im = -(q0 >> 10) - i1;
         x[t] = !(i & 2) ? (!(i & 1) ? (ci32_t){re, im} : (ci32_t){im, -re})
                         : (!(i & 1) ? (ci32_t){-re, -im} : (ci32_t){-im, re});
+        if (mirrored) x[t].im = -x[t].im;
         sum += size(x[t]);
         i += 19;
         rest += 9;
@@ -244,7 +249,7 @@ void lora_encode(const uint8_t data[LORA_BYTES], uint8_t symbols[LORA_DATA]) {
     }
 }
 
-bool IRAM_ATTR lora_track(const uint32_t *iq, uint32_t n, lora_packet_t *p) {
+static bool IRAM_ATTR track(const uint32_t *iq, uint32_t n, lora_packet_t *p) {
     const int32_t down = p->start + DATA_AT * LORA_SYMBOL, up = down + 9 * LORA_SYMBOL / 4;
     set_cfo(p->cfo);
     /* Two upchirps of value 1 follow the downchirps. Without a clear pair keep the given time. */
@@ -280,6 +285,12 @@ bool IRAM_ATTR lora_track(const uint32_t *iq, uint32_t n, lora_packet_t *p) {
     p->level = (int16_t)(level / p->symbols);
     unpack(value, p);
     return true;
+}
+bool IRAM_ATTR lora_track(const uint32_t *iq, uint32_t n, lora_packet_t *p) {
+    if (mirrored) p->cfo = -p->cfo;
+    const bool found = track(iq, n, p);
+    if (mirrored) p->cfo = -p->cfo;
+    return found;
 }
 
 /* The next run of three equal upchirps from *at on, seen through windows of one symbol. */
@@ -324,5 +335,7 @@ bool lora_find(const uint32_t *iq, uint32_t n, int32_t boundary, lora_packet_t *
     if (c.bin < 0 || d.bin < 0) return false;
     p->cfo = around(c.quality > d.quality ? c.peak : d.peak) / 2;
     p->start = at + p->cfo - LORA_PREAMBLE * LORA_SYMBOL;
-    return lora_track(iq, n, p);
+    const bool found = track(iq, n, p);
+    if (mirrored) p->cfo = -p->cfo;
+    return found;
 }

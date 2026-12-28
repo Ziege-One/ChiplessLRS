@@ -14,6 +14,7 @@
 #include "elrs_link.h"
 #include "elrs_uid.h"
 #include "elrs_output.h"
+#include "burst_version.h"
 #include "lora_c3.h"
 #include "lora_tx.h"
 #include "driver/gpio.h"
@@ -31,7 +32,9 @@
 #define FOLLOW_TRIAL_US  200000  /* give up sooner: an alias 16 MHz away can look right once. */
 #define FOLLOW_TLM_EARLY 200     /* us. The transmitter listens from the end of its last packet. */
 #define FOLLOW_TLM_READY 150     /* us from receiving to sending, without the tuning */
-#define FOLLOW_TLM_APART 16u     /* slots between answers: each one costs a control packet */
+#define FOLLOW_TLM_APART ((const uint8_t[]){8, 16, 64}[menu.setting[MENU_TELEMETRY]]) /* slots between
+                                  * answers: each one costs a control packet */
+#define FOLLOW_TLM_BUSY  8u      /* the same while a message is on its way to the transmitter */
 #define FOLLOW_TLM_FRESH 1000000 /* us. Answer only while packets arrive. */
 /* Signal strength for lora_packet_t.level 0, in dBm. 100 mW at 1 m gave -4 dB there and would be
  * about -20 dBm between perfect antennas. 10 dB less are reported, to err on the weak side. */
@@ -67,12 +70,15 @@ typedef struct {
     unsigned unanswered;    /* slots since the last answer */
     uint8_t history[100], history_at, quality; /* which of the last captures held a packet */
     int64_t heard_us;
+    elrs_uplink_t uplink;
+    elrs_downlink_t downlink;
     int32_t level, share; /* running means of lora_packet_t.level and .quality, times 256 */
     unsigned retune_us, startup_us;
     unsigned slots, tried, valid, failed, locks, retune_max, startup_max, capture_us, decode_us, answers;
     int64_t acquire_us, busy_us, track_us;
 } follow_t;
 static follow_t follow;
+static crsf_menu_t menu;
 
 static void follow_pump(follow_t *f) {
     unsigned at = f->tail % FOLLOW_QUEUE, n = f->head - f->tail;
@@ -83,7 +89,7 @@ static void follow_pump(follow_t *f) {
     f->tail += n;
 }
 static void follow_led(const follow_t *f, bool on) {
-    if (f->led_ours) gpio_set_level(FOLLOW_LED_GPIO, !on);
+    if (f->led_ours) gpio_set_level(FOLLOW_LED_GPIO, !(on && menu.setting[MENU_LED]));
 }
 static void follow_watchdog(follow_t *f, bool on) {
     wdt_hal_init(&f->watchdog, WDT_RWDT, 0, false);
@@ -151,7 +157,8 @@ static int64_t follow_next(follow_t *f) {
         f->drift &= 1023;
         if (f->nonce % FOLLOW_HOP == 0) f->index = (f->index + 1) % ELRS_HOPS;
         f->unanswered++;
-        const bool due = f->telemetry && f->settled && f->unanswered >= FOLLOW_TLM_APART &&
+        const unsigned apart = f->downlink.state == DOWNLINK_IDLE ? FOLLOW_TLM_APART : FOLLOW_TLM_BUSY;
+        const bool due = f->telemetry && f->settled && f->unanswered >= apart &&
                          now - f->heard_us < FOLLOW_TLM_FRESH;
         if (follow_silent(f, f->nonce)) {
             const int64_t when = f->t / LORA_US - FOLLOW_TLM_EARLY;
@@ -214,13 +221,16 @@ static int follow_snr(const follow_t *f) {
     return snr > FOLLOW_TLM_SNR ? FOLLOW_TLM_SNR : (int)snr;
 }
 
-/* Send the link statistics at the given time on the tuned channel. */
+/* Send the link statistics, or a part of a message, at the given time on the tuned channel. */
 static void follow_answer(follow_t *f, int64_t when) {
     uint8_t data[LORA_BYTES], symbols[LORA_DATA];
     f->answer = false;
     f->unanswered = 0;
     const int dbm = follow_dbm(f), snr = follow_snr(f);
-    elrs_link_stats(data, f->uid, f->nonce, f->quality, (unsigned)-dbm, snr);
+    if (f->downlink.state == DOWNLINK_IDLE)
+        elrs_link_stats(data, f->uid, f->nonce, f->quality, (unsigned)-dbm, snr, f->uplink.confirm);
+    else
+        elrs_downlink_part(&f->downlink, data, f->uid, f->nonce, f->uplink.confirm);
     lora_encode(data, symbols);
     const bool ready = lora_tx_begin(2400 + f->channel);
     do follow_pump(f);
@@ -234,6 +244,7 @@ static void follow_answer(follow_t *f, int64_t when) {
         return;
     }
     f->answers++;
+    if (f->uplink.told < 255) f->uplink.told++;
     char h[80];
     follow_line(f, h, (unsigned)snprintf(h, sizeof(h), "T %" PRId64 " %u %u %u %d %d\n", start, f->nonce, f->index,
                                          f->quality, dbm, snr));
@@ -293,7 +304,11 @@ static bool follow_acquire(follow_t *f, int64_t end) {
         prepare_rx();
         follow_tune(f, ELRS_SYNC_CHANNEL);
         capture_run(FOLLOW_LOOK, &c);
-        if (!c.pairs || !lora_preamble(CAPTURE_IQ, c.pairs, &boundary)) continue;
+        if (!c.pairs) continue;
+        if (!lora_preamble(CAPTURE_IQ, c.pairs, &boundary)) {
+            lora_mirror(!lora_mirrored()); /* the binding phrase decides which way the chirps go */
+            if (!lora_preamble(CAPTURE_IQ, c.pairs, &boundary)) continue;
+        }
         /* The rest of this packet still has its sync word and data to come. */
         const int64_t looked = c.start_us;
         capture_run(FOLLOW_PAIRS, &c);
@@ -329,6 +344,42 @@ static bool follow_acquire(follow_t *f, int64_t end) {
         follow_line(f, h, (unsigned)snprintf(h, sizeof(h), "HOPLOCK %" PRId64 " %u %u\n", f->t / LORA_US, f->nonce, f->index));
     }
     return locked;
+}
+
+static void menu_apply(void) {
+    lora_tx_quieter = 20 * menu.setting[MENU_POWER]; /* 1/4 dB */
+    output_link_channels = menu.setting[MENU_LINK_CHANNELS];
+}
+static void menu_load(void) {
+    nvs_handle_t nvs;
+    size_t size = sizeof(menu.setting);
+    memset(menu.setting, 255, sizeof(menu.setting));
+    if (nvs_open(ELRS_NVS_SPACE, NVS_READONLY, &nvs) == ESP_OK) {
+        if (nvs_get_blob(nvs, "menu", menu.setting, &size) != ESP_OK || size != sizeof(menu.setting))
+            memset(menu.setting, 255, sizeof(menu.setting));
+        nvs_close(nvs);
+    }
+    crsf_menu_check(&menu);
+    burst_version_short(menu.version);
+    menu_apply();
+}
+static void menu_save(void) {
+    nvs_handle_t nvs;
+    if (nvs_open(ELRS_NVS_SPACE, NVS_READWRITE, &nvs) != ESP_OK) return;
+    if (nvs_set_blob(nvs, "menu", menu.setting, sizeof(menu.setting)) == ESP_OK) (void)nvs_commit(nvs);
+    nvs_close(nvs);
+}
+/* A message from the transmitter. */
+static void follow_message(follow_t *f, unsigned length) {
+    uint8_t frame[64];
+    bool changed;
+    snprintf(menu.signal, sizeof(menu.signal), "LQ %u%% %d dBm", f->quality, follow_dbm(f));
+    menu.locked = output.channel[4] > CRSF_MIDDLE; /* armed */
+    const unsigned size = crsf_answer(&menu, frame, f->uplink.message, length, &changed);
+    if (size) elrs_downlink_put(&f->downlink, frame, size);
+    if (!changed) return;
+    menu_apply();
+    menu_save(); /* costs a few packets */
 }
 
 /* Receive packets until none has come for too long. Returns false when the run is over. */
@@ -376,7 +427,12 @@ static bool follow_track(follow_t *f, int64_t end) {
         received_here++;
         heard = f->heard_us = received;
         follow_led(f, true);
+        if ((p.data[0] & 3) == 1) {
+            const unsigned length = elrs_uplink(&f->uplink, p.data);
+            if (length) follow_message(f, length);
+        }
         if ((p.data[0] & 3) == 0) {
+            elrs_downlink_heard(&f->downlink, p.data);
             /* Without the switch mode the switch in this packet is unknown. */
             uint16_t fresh[ELRS_CHANNELS] = {0};
             elrs_channels_crsf(p.data, f->nonce, f->hybrid, fresh);
@@ -434,6 +490,7 @@ static const char *follow_run(const uint8_t uid[4], unsigned seconds) {
     f->denominator = 1;
     f->automatic = !seconds;
     f->telemetry = elrs_telemetry_load();
+    menu_load();
     if (!output_begin()) return "ERR uart\n";
     lora_init();
     follow_watchdog(f, true);

@@ -44,8 +44,10 @@ telemetry ratio from the table.
 This is a fork of [HoarderSam/ChiplessLRS](https://github.com/HoarderSam/ChiplessLRS) for ExpressLRS 4.x.
 For a transmitter with 3.x use the original: the two versions can't talk to each other.
 
-**Not yet tested over the air.** The protocol code was compared with the ExpressLRS 4.1.0 and 4.2.0-RC1
-sources in simulation only. Test on the bench, without propellers, before you rely on it.
+**Do not fly with it yet.** On the bench the ESP32-C3 receives an ExpressLRS 4.1.0 transmitter, with 94 to
+98% of the packets in the last tests, and its menu works. Not tested: CRSF into a flight controller, range,
+signal loss, and both ESP32-S3 versions on a real board. Those were only compared with the ExpressLRS
+sources in simulation. Test without propellers.
 
 Channel 5 is the arm state in ExpressLRS 4.x, and the CRSF output repeats it on channel 14.
 
@@ -72,6 +74,19 @@ Power the servos from their own 5 V supply and connect its ground to the XIAO's 
 | G | GND |
 | TX or 21 (GPIO21) | RX pad of a free UART |
 | RX or 20 (GPIO20) | TX pad of the same UART |
+
+### ESP32-C3: settings in the ExpressLRS menu
+
+With the receiver connected, open the ExpressLRS menu on the radio, then Other Devices, ChiplessLRS C3.
+Changes apply at once and are kept. While channel 5 is armed they are refused.
+
+| Entry | Options (default in bold) | What it does |
+| --- | --- | --- |
+| Telemetry | Often, **Normal**, Rare | How often the receiver answers. Each answer costs a stick update |
+| TLM Power | **Normal**, -5 dB, -10 dB | Transmit power of the receiver. The effect has not been measured |
+| LED | Off, **On** | Light the LED while connected |
+| CH15/16 | Fixed, **LQ+RSSI** | Channels 15 and 16 in the middle, or link quality and signal strength |
+| Signal, Version | | To look at only |
 
 ## Flash your own board
 

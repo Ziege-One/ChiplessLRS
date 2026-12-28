@@ -22,6 +22,7 @@ extern void start_tx_tone_step(int, int, int, int, int, int);
 extern void rom_set_txcap_reg(const uint8_t *table, unsigned wifi_channel);
 extern uint8_t phy_param[];
 
+static int lora_tx_quieter; /* more attenuation, up to 47 */
 static uint32_t lora_tx_tone, lora_tx_low; /* the registers without the step */
 
 /* From receiving to ready to send, in about 50 us. The LO must be tuned. False if the generator
@@ -32,8 +33,9 @@ static bool lora_tx_begin(unsigned mhz) {
      * 9 dB. The library keeps the values for all channels here. */
     const unsigned wifi = mhz < 2412 ? 1 : (mhz - 2407) / 5;
     rom_set_txcap_reg(phy_param + 344, wifi > 13 ? 13 : wifi);
-    int attenuation = LORA_TX_ATTENUATION - (int)(REG_READ(0x60006004) & 255) + 40;
-    if (attenuation < LORA_TX_ATTENUATION) attenuation = LORA_TX_ATTENUATION;
+    const int least = LORA_TX_ATTENUATION + lora_tx_quieter;
+    int attenuation = least - (int)(REG_READ(0x60006004) & 255) + 40;
+    if (attenuation < least) attenuation = least;
     if (attenuation > 127) attenuation = 127;
     start_tx_tone_step(1, 0, attenuation, 0, 0, 0);
     lora_tx_tone = REG_READ(LORA_TX_TONE) & ~(1023u | LORA_TX_ENABLE);
@@ -70,6 +72,7 @@ static void IRAM_ATTR lora_tx_packet(const uint8_t symbols[LORA_DATA], int32_t c
     const uint32_t begin = esp_cpu_get_cycle_count();
     uint32_t at = 0; /* start of the symbol in 1/64 cycles of 160 MHz */
     int32_t rest = 0;
+    const bool mirrored = lora_mirrored();
     for (unsigned i = 0; i < sizeof(value); i++) {
         const uint32_t length = kind[i] == QUARTER ? 201649 : 806597;
         const uint32_t start = begin + (at >> 6), end = begin + ((at + length) >> 6);
@@ -78,7 +81,7 @@ static void IRAM_ATTR lora_tx_packet(const uint8_t symbols[LORA_DATA], int32_t c
             /* 2^32 is one sweep, so the chirp wraps by itself. */
             const uint32_t place = ((uint32_t)value[i] << 26) + (now - start) * 340787u;
             const int32_t f = (int32_t)((int64_t)(int32_t)(place - 0x80000000u) * width >> 32);
-            const int32_t want = centre + (kind[i] == UP ? f : -f) + rest;
+            const int32_t want = centre + ((kind[i] == UP) != mirrored ? f : -f) + rest;
             const int32_t step = (want + 32768) >> 16;
             rest = want - step * 65536;
             REG_WRITE(LORA_TX_TONE_LOW, lora_tx_low | (step & 3));

@@ -24,6 +24,10 @@ typedef struct {
 } lora_packet_t;
 
 void lora_init(void);
+/* ExpressLRS sends its chirps mirrored, falling instead of rising, for about half of all binding
+ * phrases. This selects which of the two the functions below look for. */
+void lora_mirror(bool on);
+bool lora_mirrored(void);
 /* 10 log10(v) in 1/16 dB, within 0.3 dB. v must not be 0. */
 int32_t lora_decibel(uint32_t v);
 /* Is a preamble in this short record? If so, *boundary is the start of one of its symbols, off by
