@@ -34,7 +34,7 @@
 #define FOLLOW_TLM_READY 150     /* us from receiving to sending, without the tuning */
 #define FOLLOW_TLM_APART ((const uint8_t[]){8, 16, 64}[menu.setting[MENU_TELEMETRY]]) /* slots between
                                   * answers: each one costs a control packet */
-#define FOLLOW_TLM_BUSY  8u      /* the same while a message is on its way to the transmitter */
+#define FOLLOW_TLM_BUSY  8u      /* the same while a message is on its way, in either direction */
 #define FOLLOW_TLM_FRESH 1000000 /* us. Answer only while packets arrive. */
 /* Signal strength for lora_packet_t.level 0, in dBm. 100 mW at 1 m gave -4 dB there and would be
  * about -20 dBm between perfect antennas. 10 dB less are reported, to err on the weak side. */
@@ -157,7 +157,7 @@ static int64_t follow_next(follow_t *f) {
         f->drift &= 1023;
         if (f->nonce % FOLLOW_HOP == 0) f->index = (f->index + 1) % ELRS_HOPS;
         f->unanswered++;
-        const unsigned apart = f->downlink.state == DOWNLINK_IDLE ? FOLLOW_TLM_APART : FOLLOW_TLM_BUSY;
+        const unsigned apart = f->downlink.state == DOWNLINK_IDLE && f->uplink.told ? FOLLOW_TLM_APART : FOLLOW_TLM_BUSY;
         const bool due = f->telemetry && f->settled && f->unanswered >= apart &&
                          now - f->heard_us < FOLLOW_TLM_FRESH;
         if (follow_silent(f, f->nonce)) {
@@ -377,6 +377,8 @@ static void follow_message(follow_t *f, unsigned length) {
     menu.locked = output.channel[4] > CRSF_MIDDLE; /* armed */
     const unsigned size = crsf_answer(&menu, frame, f->uplink.message, length, &changed);
     if (size) elrs_downlink_put(&f->downlink, frame, size);
+    const unsigned forward = crsf_forward(f->uplink.message, length);
+    if (forward) output_message(f->uplink.message, forward);
     if (!changed) return;
     menu_apply();
     menu_save(); /* costs a few packets */

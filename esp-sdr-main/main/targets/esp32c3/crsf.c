@@ -93,6 +93,19 @@ unsigned crsf_answer(crsf_menu_t *m, uint8_t frame[64], const uint8_t *message, 
     return size;
 }
 
+/* As CRSFRouter.cpp and RXEndpoint.cpp decide. From type 0x28 on, frames have a destination. */
+unsigned crsf_forward(uint8_t *message, unsigned length) {
+    enum { HEARTBEAT = 0x0b, ADDRESSED = 0x28, COMMAND = 0x32 };
+    const unsigned size = message[1] + 2u;
+    const uint8_t type = message[2];
+    if (size < (type >= ADDRESSED ? 6 : 4) || size > length || size > 64) return 0;
+    if (checksum(message + 2, size - 3) != message[size - 1]) return 0;
+    if (type == HEARTBEAT || (type >= ADDRESSED && message[3] == RECEIVER)) return 0;
+    if (type == COMMAND && message[0] == RECEIVER) return 0; /* bind or bootloader, never over the air */
+    message[0] = 0xc8;
+    return size;
+}
+
 void crsf_channels_frame(uint8_t frame[CRSF_CHANNELS_FRAME], const uint16_t channel[CRSF_CHANNELS]) {
     memset(frame, 0, CRSF_CHANNELS_FRAME);
     for (unsigned bit = 0; bit < 11 * CRSF_CHANNELS; bit++)

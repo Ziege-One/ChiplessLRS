@@ -8,6 +8,9 @@
  * Link statistics go out ten times a second while the link is up. After a loss two more follow
  * with a link quality of zero.
  *
+ * Messages from the transmitter for other devices, such as switch modules, are passed on. There is
+ * no way back: nothing is read from the serial port.
+ *
  * Frames go into the FIFO of the UART, so captures with interrupts masked do not disturb them. */
 #include "crsf.h"
 #include "driver/uart.h"
@@ -60,6 +63,11 @@ static void output_packet(const uint16_t fresh[ELRS_CHANNELS], int dbm, unsigned
     uint8_t frame[CRSF_CHANNELS_FRAME];
     crsf_channels_frame(frame, all);
     uart_tx_chars(OUTPUT_PORT, (const char *)frame, sizeof(frame));
+}
+/* A frame from the transmitter for a device on the serial port. With a channels and a link frame
+ * it still fits into the FIFO of 128 bytes, which is empty again before the next packet. */
+static void output_message(const uint8_t *frame, unsigned size) {
+    uart_tx_chars(OUTPUT_PORT, (const char *)frame, size);
 }
 /* Call often. heard_us is the time of the last packet, 0 before the first. */
 static void output_link(int64_t heard_us, int dbm, unsigned quality, int snr) {

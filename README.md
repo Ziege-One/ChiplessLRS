@@ -29,7 +29,7 @@ There are three versions:
 | Output | Channels 1 to 6 as 50 Hz servo PWM | CRSF to a flight controller, all 12 channels | USB game controller with all 12 channels, for FPV simulators |
 | Signal loss | Servos go to the failsafe positions below | CRSF channels stop, so the flight controller applies its failsafe | After a second the sticks go to the middle, throttle and switches low |
 | Telemetry to the radio | None, it only receives | Link quality, signal strength and SNR | None, it only receives |
-| Telemetry ratio it was tested with | 1:2 | 1:64 | 1:64 |
+| Telemetry ratio it was tested with | 1:2 | 1:2, 1:64 | 1:64 |
 
 CRSF output for the ESP32-S3 is planned.
 
@@ -40,8 +40,8 @@ This is a fork of [HoarderSam/ChiplessLRS](https://github.com/HoarderSam/Chiples
 For a transmitter with 3.x use the original: the two versions can't talk to each other.
 
 **Do not fly with it yet.** On the bench the ESP32-C3 receives an ExpressLRS 4.1.0 transmitter, with 94 to
-98% of the packets in the last tests, and its menu works. Not tested: CRSF into a flight controller, range,
-signal loss, and both ESP32-S3 versions on a real board. Those were only compared with the ExpressLRS
+99% of the packets in the last tests, its menu works, and it switches a CRSF switch module.
+Not tested: CRSF into a flight controller, range, signal loss, and both ESP32-S3 versions on a real board. Those were only compared with the ExpressLRS
 sources in simulation. Test without propellers.
 
 Channel 5 is the arm state in ExpressLRS 4.x, and the CRSF output repeats it on channel 14.
@@ -69,6 +69,12 @@ Power the servos from their own 5 V supply and connect its ground to the XIAO's 
 | G | GND |
 | TX or 21 (GPIO21) | RX pad of a free UART |
 | RX or 20 (GPIO20) | TX pad of the same UART |
+
+Besides the channels and the link statistics, this port passes on the messages that the transmitter sends
+to other devices, for example the commands for CRSF switch modules. There is no way back yet: telemetry
+from the model and the menus of devices behind the receiver do not work, and GPIO20 is not read. Tried with
+one switch module. A command takes about 0.1 s with a telemetry ratio of 1:8 or 1:2, and the better part of
+a second with 1:64.
 
 ### ESP32-C3: settings in the ExpressLRS menu
 

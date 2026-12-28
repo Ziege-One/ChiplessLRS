@@ -26,5 +26,8 @@ void crsf_menu_check(crsf_menu_t *m);
 /* Carries out a message from the menu. Returns the length of the answer, 0 if there is none.
  * *changed tells whether a setting was changed. */
 unsigned crsf_answer(crsf_menu_t *m, uint8_t frame[64], const uint8_t *message, unsigned length, bool *changed);
+/* Prepares a message from the transmitter for the serial port: size of its frame, or 0 if it is
+ * damaged or not for the devices behind this receiver. */
+unsigned crsf_forward(uint8_t *message, unsigned length);
 /* Channels 15 and 16 as ExpressLRS receivers fill them: link quality and signal strength. */
 void crsf_link_channels(uint16_t channel[CRSF_CHANNELS], int dbm, unsigned quality);
