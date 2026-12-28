@@ -134,7 +134,7 @@
       <legend>ESP32-C3 SuperMini</legend>
       <div class="versions">
         <label class="version"><input type="radio" name="firmware" value="c3">
-          <strong>CRSF</strong><span class="muted">Für Flugcontroller.</span></label>
+          <strong>CRSF und Servo-PWM</strong><span class="muted">Für Flugcontroller und Schaltmodule, dazu bis zu sechs Servos.</span></label>
       </div>
     </fieldset>
   </section>
@@ -200,7 +200,8 @@
       <tr><td>Switch mode</td><td>Wide</td></tr>
     
       <tr data-for="pwm"><td>Ausgänge</td><td>Kanal 1 bis 6 an D0 bis D5 (Servo-PWM mit 50 Hz)</td></tr>
-      <tr data-for="c3"><td>Ausgang</td><td>CRSF für den Flugcontroller an GPIO21 (Aufdruck TX oder 21)</td></tr>
+      <tr data-for="c3"><td>Ausgang</td><td>CRSF für Flugcontroller oder Schaltmodul an GPIO21 (Aufdruck TX oder 21)</td></tr>
+      <tr data-for="c3"><td>Servos</td><td>Kanal 1 bis 6 an den Pins 0, 1, 3, 4, 5 und 6 (Servo-PWM mit 50 Hz). Ab Werk aus, einschalten im ExpressLRS-Menü mit <em>PWM: On</em>. Noch nicht getestet.</td></tr>
       <tr data-for="c3"><td>Einstellungen</td><td>Im ExpressLRS-Menü des Senders unter <em>Other Devices → ChiplessLRS C3</em></td></tr>
     </table>
   </section>
@@ -228,7 +229,7 @@
   const VERSIONS = {
     joystick: "USB-Joystick für den XIAO ESP32-S3",
     pwm: "Servo-PWM für den XIAO ESP32-S3",
-    c3: "CRSF für den ESP32-C3 SuperMini",
+    c3: "CRSF und Servo-PWM für den ESP32-C3 SuperMini",
   };
 
   function chosen() {
