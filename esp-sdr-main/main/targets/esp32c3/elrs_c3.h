@@ -1,7 +1,7 @@
 /* ELRSHOP for the ESP32-C3: follow an ExpressLRS 4.x transmitter at 250 Hz. Included by
  * receiver.c. The commands, replies and automatic start are those of the ESP32-S3
  * (elrs_follow.h), except that only SF6 is supported. The channels go to a flight controller
- * as CRSF (elrs_output.h).
+ * as CRSF (elrs_output.h) and, if the menu says so, channels 1 to 6 also to servos.
  *
  * One 160 MHz core does everything, so a packet is not recorded whole: 2 ms from the downchirps
  * to the end of the data are enough once its time is known.
@@ -14,6 +14,9 @@
 #include "elrs_link.h"
 #include "elrs_uid.h"
 #include "elrs_output.h"
+/* Free on the common SuperMini boards. Not 2, 8 and 9, which decide how the chip starts. */
+#define SERVO_PINS 0, 1, 3, 4, 5, 6
+#include "servo_pulses.h"
 #include "burst_version.h"
 #include "lora_c3.h"
 #include "lora_tx.h"
@@ -346,16 +349,24 @@ static bool follow_acquire(follow_t *f, int64_t end) {
     return locked;
 }
 
+static bool servo_on;
 static void menu_apply(void) {
     lora_tx_quieter = 20 * menu.setting[MENU_POWER]; /* 1/4 dB */
     output_link_channels = menu.setting[MENU_LINK_CHANNELS];
+    if (menu.setting[MENU_PWM] == servo_on) return;
+    if (servo_on)
+        servo_off();
+    else if (!servo_begin())
+        return;
+    servo_on = !servo_on;
 }
 static void menu_load(void) {
     nvs_handle_t nvs;
     size_t size = sizeof(menu.setting);
     memset(menu.setting, 255, sizeof(menu.setting));
     if (nvs_open(ELRS_NVS_SPACE, NVS_READONLY, &nvs) == ESP_OK) {
-        if (nvs_get_blob(nvs, "menu", menu.setting, &size) != ESP_OK || size != sizeof(menu.setting))
+        /* An older version has saved fewer settings, the rest become the default. */
+        if (nvs_get_blob(nvs, "menu", menu.setting, &size) != ESP_OK)
             memset(menu.setting, 255, sizeof(menu.setting));
         nvs_close(nvs);
     }
@@ -374,7 +385,6 @@ static void follow_message(follow_t *f, unsigned length) {
     uint8_t frame[64];
     bool changed;
     snprintf(menu.signal, sizeof(menu.signal), "LQ %u%% %d dBm", f->quality, follow_dbm(f));
-    menu.locked = output.channel[4] > CRSF_MIDDLE; /* armed */
     const unsigned size = crsf_answer(&menu, frame, f->uplink.message, length, &changed);
     if (size) elrs_downlink_put(&f->downlink, frame, size);
     const unsigned forward = crsf_forward(f->uplink.message, length);
@@ -440,6 +450,12 @@ static bool follow_track(follow_t *f, int64_t end) {
             elrs_channels_crsf(p.data, f->nonce, f->hybrid, fresh);
             if (!f->settled) memset(fresh + 5, 0, sizeof(fresh) - 5 * sizeof(fresh[0]));
             output_packet(fresh, follow_dbm(f), f->quality);
+            if (servo_on) {
+                uint16_t us[ELRS_CHANNELS] = {0};
+                elrs_channels(p.data, f->nonce, f->hybrid, us);
+                if (!f->settled) memset(us + 5, 0, sizeof(us) - 5 * sizeof(us[0]));
+                servo_packet(us);
+            }
         }
         f->valid++;
         char h[64];
@@ -508,6 +524,7 @@ static const char *follow_run(const uint8_t uid[4], unsigned seconds) {
     const int64_t end = seconds ? esp_timer_get_time() + (int64_t)seconds * 1000000 : INT64_MAX;
     while (follow_acquire(f, end) && follow_track(f, end)) {}
     follow_watchdog(f, false);
+    if (servo_on) servo_end();
     if (f->automatic) {
         if (f->midline) (void)burst_serial_try_send("\n", 1);
     } else {

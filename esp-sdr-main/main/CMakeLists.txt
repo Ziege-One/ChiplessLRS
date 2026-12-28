@@ -47,7 +47,7 @@ if(IDF_TARGET STREQUAL "esp32c3")
     # The ExpressLRS link rules and binding are shared with the ESP32-S3.
     list(APPEND target_includes "targets/esp32s3")
     list(APPEND sources "${target_dir}/lora_c3.c" "${target_dir}/crsf.c" "targets/esp32s3/elrs_link.c")
-    list(APPEND dependencies esp_hal_wdt)
+    list(APPEND dependencies esp_driver_ledc esp_hal_wdt)
 endif()
 if(IDF_TARGET STREQUAL "esp32s3")
     list(APPEND sources "common/ring_capture.c" "${target_dir}/lora_rx.c" "${target_dir}/elrs_link.c" "${target_dir}/joystick_report.c" "${target_dir}/usb_joystick.c" "${target_dir}/s3_fft_rnd.S" "${target_dir}/s3_unpack.S" "${target_dir}/s3_core1.S" "${target_dir}/s3_firdot.S")

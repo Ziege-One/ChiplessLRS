@@ -28,6 +28,7 @@ static const struct { const char *name, *options; uint8_t top, normal; } setting
     [MENU_POWER] = {"TLM Power", "Normal;-5 dB;-10 dB", 2, 0},
     [MENU_LED] = {"LED", "Off;On", 1, 1},
     [MENU_LINK_CHANNELS] = {"CH15/16", "Fixed;LQ+RSSI", 1, 1},
+    [MENU_PWM] = {"PWM", "Off;On", 1, 0},
 };
 #define ENTRIES (MENU_SETTINGS + 2) /* numbered from 1, the last two are signal and version */
 
@@ -59,7 +60,7 @@ unsigned crsf_answer(crsf_menu_t *m, uint8_t frame[64], const uint8_t *message, 
         memcpy(p, device, sizeof(device));
         p += sizeof(device);
     } else if (type == WRITE && inner >= 6) {
-        if (m->locked || !entry || entry > MENU_SETTINGS || message[6] > settings[entry - 1].top) return 0;
+        if (!entry || entry > MENU_SETTINGS || message[6] > settings[entry - 1].top) return 0;
         *changed = m->setting[entry - 1] != message[6];
         m->setting[entry - 1] = message[6];
         return 0; /* the menu reads it again */

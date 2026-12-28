@@ -26,8 +26,8 @@ There are three versions:
 | | Servo PWM | CRSF | USB joystick |
 | --- | --- | --- | --- |
 | Board | XIAO ESP32-S3 | ESP32-C3 SuperMini | XIAO ESP32-S3 |
-| Output | Channels 1 to 6 as 50 Hz servo PWM | CRSF to a flight controller, all 12 channels | USB game controller with all 12 channels, for FPV simulators |
-| Signal loss | Servos go to the failsafe positions below | CRSF channels stop, so the flight controller applies its failsafe | After a second the sticks go to the middle, throttle and switches low |
+| Output | Channels 1 to 6 as 50 Hz servo PWM | CRSF to a flight controller, all 12 channels. Also channels 1 to 6 as 50 Hz servo PWM if switched on | USB game controller with all 12 channels, for FPV simulators |
+| Signal loss | Servos go to the failsafe positions below | CRSF channels stop, so the flight controller applies its failsafe. Servos go to the positions below | After a second the sticks go to the middle, throttle and switches low |
 | Telemetry to the radio | None, it only receives | Link quality, signal strength and SNR | None, it only receives |
 | Telemetry ratio it was tested with | 1:2 | 1:2, 1:64 | 1:64 |
 
@@ -41,7 +41,7 @@ For a transmitter with 3.x use the original: the two versions can't talk to each
 
 **Do not fly with it yet.** On the bench the ESP32-C3 receives an ExpressLRS 4.1.0 transmitter, with 94 to
 99% of the packets in the last tests, its menu works, and it switches a CRSF switch module.
-Not tested: CRSF into a flight controller, range, signal loss, and both ESP32-S3 versions on a real board. Those were only compared with the ExpressLRS
+Not tested: CRSF into a flight controller, range, signal loss, the servo pulses of the ESP32-C3, and both ESP32-S3 versions on a real board. Those were only compared with the ExpressLRS
 sources in simulation. Test without propellers.
 
 Channel 5 is the arm state in ExpressLRS 4.x, and the CRSF output repeats it on channel 14.
@@ -76,10 +76,26 @@ from the model and the menus of devices behind the receiver do not work, and GPI
 one switch module. A command takes about 0.1 s with a telemetry ratio of 1:8 or 1:2, and the better part of
 a second with 1:64.
 
+### ESP32-C3: servos
+
+Set PWM to On in the menu described below. It works together with CRSF.
+
+| Channel | SuperMini pin | On signal loss |
+| --- | --- | --- |
+| 1 | 0 | 1500 µs |
+| 2 | 1 | 1500 µs |
+| 3 (throttle) | 3 | 988 µs |
+| 4 | 4 | 1500 µs |
+| 5 | 5 | 1500 µs |
+| 6 | 6 | 1500 µs |
+
+The pulses start with the first packet from the transmitter. One second after the last one the positions
+for signal loss apply. Power the servos from their own 5 V supply and connect its ground to G.
+
 ### ESP32-C3: settings in the ExpressLRS menu
 
 With the receiver connected, open the ExpressLRS menu on the radio, then Other Devices, ChiplessLRS C3.
-Changes apply at once and are kept. While channel 5 is armed they are refused.
+Changes apply at once and are kept.
 
 | Entry | Options (default in bold) | What it does |
 | --- | --- | --- |
@@ -87,6 +103,7 @@ Changes apply at once and are kept. While channel 5 is armed they are refused.
 | TLM Power | **Normal**, -5 dB, -10 dB | Transmit power of the receiver. The effect has not been measured |
 | LED | Off, **On** | Light the LED while connected |
 | CH15/16 | Fixed, **LQ+RSSI** | Channels 15 and 16 in the middle, or link quality and signal strength |
+| PWM | **Off**, On | Channels 1 to 6 as servo pulses, see above |
 | Signal, Version | | To look at only |
 
 ## Flash your own board

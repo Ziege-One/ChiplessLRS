@@ -15,10 +15,9 @@ void crsf_channels_frame(uint8_t frame[CRSF_CHANNELS_FRAME], const uint16_t chan
 /* Strength in dBm, below zero. */
 void crsf_link_frame(uint8_t frame[CRSF_LINK_FRAME], int dbm, unsigned quality, int snr_db);
 /* What the ExpressLRS menu shows for this receiver under other devices. */
-enum { MENU_TELEMETRY, MENU_POWER, MENU_LED, MENU_LINK_CHANNELS, MENU_SETTINGS };
+enum { MENU_TELEMETRY, MENU_POWER, MENU_LED, MENU_LINK_CHANNELS, MENU_PWM, MENU_SETTINGS };
 typedef struct {
     uint8_t setting[MENU_SETTINGS]; /* index of the option */
-    bool locked;                    /* refuse changes */
     char signal[20], version[20];   /* to look at only */
 } crsf_menu_t;
 /* Options that do not exist become the default. */
