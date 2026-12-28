@@ -15,9 +15,9 @@ from elrs_bench.follower import Reading
 DATA = bytes([0xAB, 1, 2, 3, 4, 5, 0x80, 0xCD])
 
 
-def reading(sticks=(1700, 1500, 989, 1500), switches=(2000, None, None, None), turn=None):
+def reading(sticks=(1700, 1500, 989, 1500), switches=(2000, None, None, None), turn=7):
     raw = np.random.default_rng(1).integers(-60, 60, 7996).astype(np.int8)
-    return Reading(1e6, 41, sticks, switches, 5, turn, 64, DATA, raw)
+    return Reading(1e6, 41, sticks, switches, 5, turn, DATA, raw)
 
 
 class RadioSourceTest(unittest.TestCase):

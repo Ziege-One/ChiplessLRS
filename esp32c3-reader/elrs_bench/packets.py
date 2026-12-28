@@ -1,10 +1,12 @@
-"""ELRS over-the-air packets: checksum key recovery, sticks, switches and sync data."""
+"""ELRS 4.x over-the-air packets: checksum key recovery, sticks, switches and sync data."""
 from typing import NamedTuple
 
 import numpy as np
 
 CRC_POLY = 0x2E57
-KEY_COUNT = 1 << 14
+KEY_MASK = (1 << 14) - 1
+COUNTERS = 256
+PACKET_US = 4000
 RC_DATA, SYNC = 0, 2
 SWITCH_LOW_US, SWITCH_HIGH_US = 1000, 2000
 POWER_INDEX = 7  # this turn carries the transmit power instead of a switch
@@ -17,53 +19,80 @@ class Sync(NamedTuple):
     telemetry_interval: int
 
 
-def _crc_for_every_key(data):
-    crc = np.arange(KEY_COUNT)
+def _crc(data, key=0):
     for byte in data:
-        crc = crc ^ (byte << 6)
+        key ^= byte << 6
         for _ in range(8):
-            crc = np.where(crc & 0x2000, (crc << 1) ^ CRC_POLY, crc << 1) & 0x3FFF
-    return crc
+            key = ((key << 1) ^ CRC_POLY if key & 0x2000 else key << 1) & KEY_MASK
+    return key
 
 
-def hop_slot(packet, key):
-    """Return the position (0-3) of a stick packet within its hop, or None when it is not valid."""
-    if packet[0] & 3 != RC_DATA:
-        return None
-    expected = (packet[0] >> 2) << 8 | packet[7]
-    slots = [s for s in range(4) if _crc_for_every_key(bytes([(s + 1) << 2]) + packet[1:7])[key] == expected]
-    return slots[0] if len(slots) == 1 else None
+def effective_key(packet):
+    """Return the only checksum start value under which the packet is valid.
+
+    That is the link's key in a sync packet, and the key XOR the packet counter in all others.
+    """
+    body = bytes([packet[0] & 3]) + packet[1:7]
+    # The checksum is linear, so its difference from the one for key 0 can be shifted back out.
+    key = _crc(body) ^ ((packet[0] >> 2) << 8 | packet[7])
+    for _ in range(8 * len(body)):
+        key = (key ^ CRC_POLY) >> 1 | 0x2000 if key & 1 else key >> 1
+    return key
 
 
-def matching_keys(packet):
-    """Mark each checksum key under which the packet is valid."""
-    kind = packet[0] & 3
-    expected = (packet[0] >> 2) << 8 | packet[7]
-    # Stick packets mix the hop slot (1-4) into the checksum; the slot is not known here.
-    slots = range(1, 5) if kind == RC_DATA else (0,)
-    valid = np.zeros(KEY_COUNT, bool)
-    for slot in slots:
-        valid |= _crc_for_every_key(bytes([kind | slot << 2]) + packet[1:7]) == expected
-    return valid
+def counter(packet, key):
+    """Return the radio's 8-bit packet counter, or None when the packet is not valid for this key."""
+    difference = effective_key(packet) ^ key
+    if packet[0] & 3 == SYNC:
+        return None if difference else packet[2]
+    return difference if difference < COUNTERS else None
 
 
 class KeyFinder:
-    """Accumulates packets until one checksum key explains them."""
+    """Accumulates packets until one checksum key explains them and their times.
 
-    MIN_VOTES = 4
+    A packet shows the upper six bits of the key, and the lower eight mixed with the packet counter.
+    The counter goes up by one every 4 ms, which separates the two. Only the top bit of the counter
+    stays unknown, because adding 128 and flipping that bit are the same: that leaves two keys until
+    a sync packet, or the hop sequence, tells which one it is.
+    """
+
+    MIN_VOTES, MIN_LEAD = 5, 2
 
     def __init__(self):
-        self.votes = np.zeros(KEY_COUNT, int)
-        self.key = None
+        self._seen = []  # (start us, effective key)
+        self._synced = set()
+        self.keys = ()
 
-    def accepts(self, packet):
-        """Return True or False once the key is known, None while still learning."""
-        valid = matching_keys(packet)
-        self.votes += valid
-        best = int(self.votes.argmax())
-        lead = self.votes[best] - np.partition(self.votes, -2)[-2]
-        self.key = best if self.votes[best] >= self.MIN_VOTES and lead > 0 else None
-        return None if self.key is None else bool(valid[self.key])
+    def add(self, packet, start_us):
+        key = effective_key(packet)
+        if packet[0] & 3 == SYNC:
+            self._synced.add(key)
+        else:
+            self._seen.append((start_us, key))
+        self.keys = self._explain()
+
+    def _explain(self):
+        groups = {}
+        for start_us, key in self._seen:
+            groups.setdefault(key >> 8, []).append((start_us, key & 255))
+        if not groups:
+            return ()
+        upper, group = max(groups.items(), key=lambda item: len(item[1]))
+        if len(group) < self.MIN_VOTES:
+            return ()
+        # A strong packet shows up on several channels at once, and counts only once.
+        distinct = {(round((start_us - group[0][0]) / PACKET_US), low) for start_us, low in group}
+        numbers, lows = np.array(sorted(distinct)).T
+        # The other half of the first counters would only give the same votes to the other keys.
+        votes = np.array([np.bincount(lows ^ (numbers + first) % COUNTERS, minlength=COUNTERS)
+                          for first in range(COUNTERS // 2)])
+        second, best = np.partition(votes.ravel(), -2)[-2:]
+        if best < self.MIN_VOTES or best - second < self.MIN_LEAD:
+            return ()
+        low = int(votes.argmax()) % COUNTERS
+        keys = (upper << 8 | low, upper << 8 | low ^ 128)
+        return tuple(key for key in keys if key in self._synced) or keys
 
 
 def sticks(packet):
@@ -78,12 +107,12 @@ def sync(packet):
     """Return the radio's own counters, or None for other packet kinds."""
     if packet[0] & 3 != SYNC:
         return None
-    return Sync(packet[1], packet[2], TELEMETRY_INTERVALS[packet[3] >> 1 & 7])
+    return Sync(packet[1], packet[2], TELEMETRY_INTERVALS[packet[4] >> 1 & 7])
 
 
 def switch_bits(packet):
-    """Return the raw bits of the switch turn in a stick packet."""
-    return packet[6] & 0x7F
+    """Return the raw bits of the switch turn in a stick packet. The bit above them is for telemetry."""
+    return packet[6] & 0x3F
 
 
 def switch_index(nonce):
@@ -92,12 +121,10 @@ def switch_index(nonce):
 
 
 def first_switch(packet):
-    """Return AUX1, which travels in every stick packet, in microseconds."""
+    """Return AUX1, the arm state, which travels in every stick packet, in microseconds."""
     return SWITCH_HIGH_US if packet[6] & 0x80 else SWITCH_LOW_US
 
 
-def switch(packet, telemetry_interval):
+def switch(packet):
     """Return the value of the switch a stick packet carries, in microseconds."""
-    # With frequent replies one bit is taken from the switch.
-    top = 63 if 1 < telemetry_interval < 8 else 127
-    return round(SWITCH_LOW_US + (packet[6] & top) * (SWITCH_HIGH_US - SWITCH_LOW_US) / top)
+    return round(SWITCH_LOW_US + switch_bits(packet) * (SWITCH_HIGH_US - SWITCH_LOW_US) / 63)

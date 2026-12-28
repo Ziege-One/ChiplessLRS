@@ -7,7 +7,7 @@
   <p>
     <a href="https://www.youtube.com/@hoardersam10"><img src="https://img.shields.io/badge/YouTube-Channel-FF0000?logo=youtube&amp;logoColor=white" alt="YouTube channel" /></a>
     <img src="https://img.shields.io/badge/chip-ESP32--S3%20%7C%20ESP32--C3-111111" alt="ESP32-S3 and ESP32-C3" />
-    <img src="https://img.shields.io/badge/input-ELRS%203.x-6f42c1" alt="ELRS 3.x" />
+    <img src="https://img.shields.io/badge/input-ELRS%204.x-6f42c1" alt="ELRS 4.x" />
     <img src="https://img.shields.io/badge/output-USB%20joystick%20%7C%20PWM%20%7C%20CRSF-orange" alt="USB joystick, PWM and CRSF" />
   </p>
 
@@ -38,8 +38,16 @@ There are three versions:
 
 CRSF output for the ESP32-S3 is planned.
 
-**Transmitter settings:** ExpressLRS 3.x, 2.4 GHz, 250 Hz packet rate, Wide switch mode, and the
+**Transmitter settings:** ExpressLRS 4.x, 2.4 GHz, 250 Hz packet rate, Wide switch mode, and the
 telemetry ratio from the table.
+
+This is a fork of [HoarderSam/ChiplessLRS](https://github.com/HoarderSam/ChiplessLRS) for ExpressLRS 4.x.
+For a transmitter with 3.x use the original: the two versions can't talk to each other.
+
+**Not yet tested over the air.** The protocol code was compared with the ExpressLRS 4.1.0 and 4.2.0-RC1
+sources in simulation only. Test on the bench, without propellers, before you rely on it.
+
+Channel 5 is the arm state in ExpressLRS 4.x, and the CRSF output repeats it on channel 14.
 
 ## Wiring
 
@@ -69,7 +77,7 @@ Power the servos from their own 5 V supply and connect its ground to the XIAO's 
 
 ### In your browser
 
-Open the **[ChiplessLRS web flasher](https://hoardersam.github.io/ChiplessLRS/)**
+Open the **[ChiplessLRS web flasher](https://ziege-one.github.io/ChiplessLRS/)**
 
 ### With esptool
 
@@ -144,8 +152,8 @@ For the ESP32-C3:
 idf.py -B build-c3 -DSDKCONFIG=build-c3/sdkconfig -DIDF_TARGET=esp32c3 build
 ```
 
-Flash `build-c3/esp_sdr.bin` to 0x10000. The released C3 image was built with GCC 14 and newlib.
-The toolchain that ESP-IDF 6.2 installs has not been tried for it.
+Flash `build-c3/esp_sdr.bin` to 0x10000. The released images of this fork were built
+with ESP-IDF 6.1.1 (GCC 15.2). Their bootloader and partition table are those of the original release.
 
 <details>
 <summary>SHA-256 of the images</summary>
@@ -185,7 +193,7 @@ It is a bench tool, separate from the receivers described here.
 
 Built on [ESP-SDR](https://espargos.net/espsdr/) by ESPARGOS, which turns the ESP32's Wi-Fi
 receiver into a software-defined radio. The protocol follows the
-[ExpressLRS](https://github.com/ExpressLRS/ExpressLRS) 3.5.5 source, and the LoRa coding tables
+[ExpressLRS](https://github.com/ExpressLRS/ExpressLRS) 4.1.0 source, and the LoRa coding tables
 were checked against [gr-lora_sdr](https://github.com/tapparelj/gr-lora_sdr). The USB joystick uses
 [TinyUSB](https://github.com/hathach/tinyusb) (MIT license). The ESP32-C3 receiver
 records with the two-bank method of the [ESP32-C3 reader](esp32c3-reader/) by misaelzapata, and its
@@ -200,3 +208,4 @@ As an Amazon Associate I earn from qualifying purchases.
 
 GPL-3.0, see [LICENSE](LICENSE). ESP-SDR is licensed under the GPL-3.0,
 and ChiplessLRS is a modified version of it, changed in December 2026, under the same license.
+This fork changed it for ExpressLRS 4.x on 28 December 2026.

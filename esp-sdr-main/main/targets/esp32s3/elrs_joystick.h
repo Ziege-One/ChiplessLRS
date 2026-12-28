@@ -19,10 +19,9 @@ static bool output_begin(void) {
     joystick_us = 0;
     return true;
 }
-static void output_packet(uint16_t channel[ELRS_CHANNELS], const uint8_t data[8], uint8_t nonce, unsigned denominator,
-                          bool hybrid) {
+static void output_packet(uint16_t channel[ELRS_CHANNELS], const uint8_t data[8], uint8_t nonce, bool hybrid) {
     uint8_t report[JOYSTICK_REPORT_SIZE];
-    elrs_channels_crsf(data, nonce, denominator, hybrid, channel);
+    elrs_channels_crsf(data, nonce, hybrid, channel);
     joystick_pack(report, channel);
     usb_joystick_send(report);
     joystick_us = esp_timer_get_time();

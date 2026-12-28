@@ -76,9 +76,8 @@ static bool servo_begin(void) {
 static bool output_begin(void) {
     return servo_begin();
 }
-static void output_packet(uint16_t channel[ELRS_CHANNELS], const uint8_t data[8], uint8_t nonce, unsigned denominator,
-                          bool hybrid) {
-    elrs_channels(data, nonce, denominator, hybrid, channel);
+static void output_packet(uint16_t channel[ELRS_CHANNELS], const uint8_t data[8], uint8_t nonce, bool hybrid) {
+    elrs_channels(data, nonce, hybrid, channel);
     servo_packet(channel);
 }
 static void output_poll(void) {} /* a timer applies the failsafe */

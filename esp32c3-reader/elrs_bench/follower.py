@@ -1,13 +1,12 @@
 """Find an ELRS radio, learn its hop sequence and receive nearly every packet asked for."""
 import time
-from collections import deque
+from collections import Counter, deque
 from concurrent.futures import ProcessPoolExecutor
 from typing import NamedTuple
 
 import numpy as np
 
 from . import hopping, lora, packets
-from .turns import TurnFinder
 
 BAND_CENTERS_MHZ = (2408, 2424, 2440, 2456, 2472)
 FIRST_ATTEMPT = 8  # sightings before looking for the sequence
@@ -30,8 +29,7 @@ class Reading(NamedTuple):
     sticks: tuple
     switches: tuple  # AUX1 onwards in microseconds; None until first heard
     number: int  # counts packets from the start of the schedule
-    turn: int | None  # which switch it carries, as in packets.switch_index
-    telemetry_interval: int
+    turn: int  # which switch it carries, as in packets.switch_index
     data: bytes
     raw: np.ndarray  # the recording it was decoded from
 
@@ -48,19 +46,11 @@ class Switches:
     def __init__(self):
         self._values = [None] * SWITCH_COUNT
         self._heard_at = [float("-inf")] * SWITCH_COUNT
-        self._turns = TurnFinder()
 
-    def update(self, data, number, schedule, now):
+    def update(self, data, nonce, now):
         self._values[0] = packets.first_switch(data)
-        if not schedule.synchronized:
-            self._turns.observe(number, packets.switch_bits(data))
-            schedule.assume_counter(self._turns.alignment())
-        value, nonce = packets.switch(data, schedule.telemetry_interval), schedule.nonce(number)
-        if nonce is None:
-            if self._turns.all_equal():
-                self._values[1:] = [value] * (SWITCH_COUNT - 1)
-        elif (position := packets.switch_index(nonce) + 1) < SWITCH_COUNT:
-            self._values[position] = value
+        if (position := packets.switch_index(nonce) + 1) < SWITCH_COUNT:
+            self._values[position] = packets.switch(data)
             self._heard_at[position] = now
 
     def is_due(self, nonce, now):
@@ -76,7 +66,7 @@ class Follower:
     def __init__(self, recorder, on_status=print):
         self.recorder, self.on_status = recorder, on_status
         self.requested = self.received = 0
-        self._finders = {}
+        self._finder = None
         self._stopped = lambda: False
 
     def readings(self, deadline, stopped=lambda: False):
@@ -94,7 +84,7 @@ class Follower:
         return time.monotonic() < deadline and not self._stopped()
 
     def _sightings(self, pool, deadline):
-        """Yield (key, valid stick packets) as they accumulate from wide recordings.
+        """Yield (possible keys, valid packets with their counters) as they accumulate from wide recordings.
 
         Once a packet is seen, the recordings are timed to match it.
         """
@@ -117,30 +107,36 @@ class Follower:
                 pending.append(pool.submit(lora.decode_wide, recording[0], tuned, recording[1]))
             while pending and (pending[0].done() or len(pending) > MAX_PENDING):
                 for packet in pending.popleft().result():
-                    finder.accepts(packet.data)
+                    finder.add(packet.data, packet.start_us)
                     seen.append(packet)
                     phase, heard_at = packet.start_us, count
-            if finder.key is not None:
-                slots = [(packet, packets.hop_slot(packet.data, finder.key)) for packet in seen]
-                valid = [(packet, slot) for packet, slot in slots if slot is not None]
+            if finder.keys:
+                # With two possible keys the counters may be wrong by 128, which keeps the place in the hop.
+                counters = [(packet, packets.counter(packet.data, finder.keys[0])) for packet in seen]
+                valid = [(packet, nonce) for packet, nonce in counters if nonce is not None]
                 if len(valid) >= attempt_at:
                     attempt_at = len(valid) + ATTEMPT_EVERY
-                    yield finder.key, valid
+                    yield finder.keys, valid
             if len(seen) > MAX_SIGHTINGS:
                 finder, seen, phase, attempt_at = packets.KeyFinder(), [], None, FIRST_ATTEMPT
 
     def _acquire(self, pool, deadline):
         self.on_status("Searching for the radio...")
-        for key, valid in self._sightings(pool, deadline):
-            origin, period = hopping.fit_clock([(packet.start_us, slot) for packet, slot in valid])
+        for keys, valid in self._sightings(pool, deadline):
+            valid = [(packet, nonce, nonce % hopping.PACKETS_PER_HOP) for packet, nonce in valid]
+            origin, period = hopping.fit_clock([(packet.start_us, slot) for packet, _, slot in valid])
             hop_us = period * hopping.PACKETS_PER_HOP
             hops = [(round((packet.start_us - slot * period - origin) / hop_us), packet.channel)
-                    for packet, slot in valid]
-            if key not in self._finders:
-                self._finders = {key: hopping.SequenceFinder(key)}
-            if match := self._finders[key].find(hops):
+                    for packet, _, slot in valid]
+            if self._finder is None or not set(keys) <= set(self._finder.keys):
+                self._finder = hopping.SequenceFinder(keys)
+            if match := self._finder.find(hops):
+                key = self._finder.key
+                offsets = Counter((packets.counter(packet.data, key) - round((packet.start_us - origin) / period))
+                                  % packets.COUNTERS for packet, _, _ in valid
+                                  if packets.counter(packet.data, key) is not None)
                 self.on_status("Following the radio.")
-                return Link(key, valid[-1][0].inverted, hopping.Schedule(origin, period, *match))
+                return Link(key, valid[-1][0].inverted, hopping.Schedule(origin, period, *match, offsets.most_common(1)[0][0]))
         return None
 
     @staticmethod
@@ -148,7 +144,7 @@ class Follower:
         """Pick the next packet to record: one with something missing if it comes soon, or else the first."""
         ahead = [n for n in range(first, first + LOOK_AHEAD) if not schedule.is_reply_slot(n)]
         wanted = (n for n in ahead if not schedule.synchronized and schedule.on_sync_hop(n)
-                  or schedule.nonce(n) is not None and switches.is_due(schedule.nonce(n), now))
+                  or switches.is_due(schedule.nonce(n), now))
         return next(wanted, ahead[0])
 
     def _follow(self, link, deadline):
@@ -162,10 +158,9 @@ class Follower:
             if not recording:
                 continue
             for packet in lora.decode_channel(recording[0], channel, recording[1], (link.inverted,)):
-                if not packets.matching_keys(packet.data)[link.key]:
-                    continue
-                # The position in the hop proves that the packet is the one asked for, and so which switch it has.
-                if packets.sticks(packet.data) and packets.hop_slot(packet.data, link.key) != number % hopping.PACKETS_PER_HOP:
+                # The counter proves that the packet is the one asked for, and so which switch it has.
+                nonce = schedule.nonce(number)
+                if packets.counter(packet.data, link.key) != nonce:
                     continue
                 self.received += 1
                 last_seen = time.monotonic()
@@ -173,9 +168,7 @@ class Follower:
                 if sync := packets.sync(packet.data):
                     schedule.synchronize(number, sync)
                 if sticks := packets.sticks(packet.data):
-                    switches.update(packet.data, number, schedule, last_seen)
-                    nonce = schedule.nonce(number)
-                    turn = None if nonce is None else packets.switch_index(nonce)
-                    yield Reading(packet.start_us, channel, sticks, switches.values(), number, turn,
-                                  schedule.telemetry_interval, packet.data, recording[1])
+                    switches.update(packet.data, nonce, last_seen)
+                    yield Reading(packet.start_us, channel, sticks, switches.values(), number,
+                                  packets.switch_index(nonce), packet.data, recording[1])
                 break

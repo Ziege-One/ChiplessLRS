@@ -108,6 +108,6 @@ class RawPanel:
     @staticmethod
     def _carried(reading):
         sa = f"SA {packets.first_switch(reading.data)}"
-        if reading.turn is None or not (name := TURN_NAMES[reading.turn]):
+        if not (name := TURN_NAMES[reading.turn]):
             return sa
-        return f"{sa}  {name} {packets.switch(reading.data, reading.telemetry_interval)}"
+        return f"{sa}  {name} {packets.switch(reading.data)}"

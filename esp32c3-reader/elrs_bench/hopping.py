@@ -3,15 +3,16 @@ import numpy as np
 
 CHANNELS = 80
 SEQUENCE_LENGTH = 240
-SYNC_CHANNEL = 41
+SYNC_CHANNEL = 40
 PACKET_US = 4000
 PACKETS_PER_HOP = 4
 KEY_BITS = 14
 SEED_BITS = 31  # the generator works modulo 2^31
+SEED_FROM_KEY = 0x404  # ELRS 4 mixes its version into different bits of the seed and of the key
 
 
 def sequences(seeds):
-    """Return the ELRS 3.x 2.4 GHz hop sequence for each seed, one row per seed."""
+    """Return the ELRS 4.x 2.4 GHz hop sequence for each seed, one row per seed."""
     state = np.asarray(seeds, np.uint64)
     block = np.arange(CHANNELS, dtype=np.uint8)
     block[0], block[SYNC_CHANNEL] = SYNC_CHANNEL, 0
@@ -29,8 +30,8 @@ def sequences(seeds):
 class SequenceFinder:
     """Finds the sequence, and the place in it, that explains a set of (hop number, channel) sightings.
 
-    The checksum key gives the low bits of the seed, so only 2^17 sequences are possible. Once one
-    has been found it is remembered, and finding the place in it again takes far fewer sightings.
+    The checksum key gives the low bits of the seed, so only 2^17 sequences are possible for each
+    key. Once one has been found it is remembered, with its key, and finding the place in it again takes far fewer sightings.
     """
 
     # A strong radio also shows up at multiples of the 16 MHz sample rate, so channels are only
@@ -39,11 +40,17 @@ class SequenceFinder:
     NEW_MATCHES, NEW_LEAD = 10, 4
     KNOWN_MATCHES, KNOWN_LEAD = 6, 3
 
-    def __init__(self, key):
+    def __init__(self, keys):
+        self.keys = tuple(keys)
         unknown = np.arange(1 << SEED_BITS - KEY_BITS, dtype=np.uint64) << np.uint64(KEY_BITS)
-        self.table = sequences(unknown | np.uint64(key))
+        self.table = np.concatenate([sequences(unknown | np.uint64(key ^ SEED_FROM_KEY)) for key in self.keys])
         self._aliased = np.ascontiguousarray((self.table % self.ALIAS).T)
         self.known_row = None
+
+    @property
+    def key(self):
+        """The checksum key that belongs to the sequence found."""
+        return self.keys[self.known_row >> SEED_BITS - KEY_BITS]
 
     def find(self, sightings):
         """Return (sequence, offset), or None while no answer is clearly the best."""
@@ -87,12 +94,12 @@ class Schedule:
     PHASE_GAIN = 0.3
     PERIOD_GAIN = 0.002
 
-    def __init__(self, origin_us, period_us, sequence, offset):
+    def __init__(self, origin_us, period_us, sequence, offset, nonce_offset):
         self.sequence, self.offset = sequence, offset
         self.period_us = period_us
         self._packet, self._start_us = 0, origin_us  # reference point, moved forward as packets arrive
-        self._nonce_offset = None
-        self.synchronized = False
+        self._nonce_offset = nonce_offset  # from packet numbers to the radio's packet counter
+        self.synchronized = False  # is the telemetry interval known?
         self.telemetry_interval = 0
 
     def packet_at(self, time_us):
@@ -112,25 +119,18 @@ class Schedule:
         return self.sequence_index(packet) % CHANNELS == 0
 
     def synchronize(self, packet, sync):
-        """Learn the radio's packet counter from a sync packet that agrees with this schedule."""
-        if sync.sequence_index == self.sequence_index(packet) and (sync.nonce - packet) % PACKETS_PER_HOP == 0:
-            self._nonce_offset = sync.nonce - packet
+        """Learn the telemetry interval from a sync packet that agrees with this schedule."""
+        if sync.sequence_index == self.sequence_index(packet) and sync.nonce == self.nonce(packet):
             self.telemetry_interval = sync.telemetry_interval
             self.synchronized = True
 
-    def assume_counter(self, offset):
-        """Use a deduced packet counter, right modulo 16 only, until a sync packet gives the real one."""
-        if not self.synchronized:
-            self._nonce_offset = offset
-
     def nonce(self, packet):
-        """Return the radio's 8-bit packet counter, or None while it is not known."""
-        return None if self._nonce_offset is None else (packet + self._nonce_offset) % 256
+        """Return the radio's 8-bit packet counter."""
+        return (packet + self._nonce_offset) % 256
 
     def is_reply_slot(self, packet):
         """Tell whether the radio stays silent to let the receiver answer."""
-        nonce = self.nonce(packet)
-        return bool(self.telemetry_interval > 1 and nonce is not None and nonce % self.telemetry_interval == 0)
+        return self.telemetry_interval > 1 and self.nonce(packet) % self.telemetry_interval == 0
 
     def correct(self, packet, seen_us):
         """Follow the drift between the radio's clock and the board's."""

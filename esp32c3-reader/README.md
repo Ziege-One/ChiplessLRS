@@ -1,10 +1,13 @@
 # ESP32-C3 radio reader
 
-Reads the sticks and switches of an ExpressLRS radio live with an ESP32-C3 and shows them on a
+Reads the sticks and switches of an ExpressLRS 4.x radio live with an ESP32-C3 and shows them on a
 computer, next to a simulated drone and the raw packets they come from. The ESP32-C3 has no LoRa hardware: it records raw
 samples with its Wi-Fi receiver, and the computer decodes them.
 
 [![The reader receiving a LiteRadio 3](docs/demo.webp)](https://github.com/misaelzapata/ChiplessLRS/blob/main/esp32c3-reader/docs/demo.mp4)
+
+This fork changed the reader for ExpressLRS 4.x. That was tested in simulation only. The clips and
+measurements here are from the original with ExpressLRS 3.x.
 
 Everything shown was received over the air from a BETAFPV LiteRadio 3. [Full video, 48 seconds](https://github.com/misaelzapata/ChiplessLRS/blob/main/esp32c3-reader/docs/demo.mp4).
 
@@ -43,22 +46,24 @@ At 250 Hz, ExpressLRS sends 8 bytes in Wide switch mode:
 | Bits | Contents |
 | --- | --- |
 | 2 | Packet type: sticks, sync, or data |
-| 6 + 8 | 14-bit checksum, mixed with the link's ID and the packet's place in the hop |
+| 6 + 8 | 14-bit checksum, mixed with the link's ID and the packet counter |
 | 4 × 10 | Roll, pitch, throttle and yaw |
-| 7 | One of the other switches, in turns |
-| 1 | SA (AUX1), in every packet |
+| 6 | One of the other switches, in turns |
+| 1 | Acknowledges telemetry |
+| 1 | SA (AUX1), the arm state, in every packet |
 
 ## How it works
 
 1. **Record.** The board tunes its Wi-Fi receiver at an exact time and records 2 ms: either 16 MHz of
    the band, or one channel at 2 MS/s.
 2. **Decode.** A C decoder finds LoRa packets (SF6, 812.5 kHz) in the recording.
-3. **Learn the link.** The first packets give the checksum key. The key leaves 131,072 possible hop
-   sequences, and the channels seen so far single out the right one. No binding phrase is needed.
+3. **Learn the link.** The first packets and their times give the packet counter and the checksum key,
+   except for one bit. That leaves 262,144 possible hop sequences, and the channels seen so far single
+   out the right one. No binding phrase is needed.
 4. **Follow.** The computer asks for one channel at a time, just before the radio transmits on it, and
    corrects the drift between the two clocks with every packet.
-5. **Tell the switches apart.** Each switch appears twice in a 16-packet cycle, so the values
-   themselves show which one is which. Sync packets confirm it when they are heard.
+5. **Tell the switches apart.** The packet counter tells which switch a packet carries. Sync packets
+   add how often the radio pauses for telemetry.
 
 ## Results
 
