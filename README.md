@@ -5,7 +5,6 @@
   <p>An ESP32 receives ExpressLRS 2.4 GHz packets with its own Wi-Fi radio.<br>The XIAO ESP32-S3 is a USB joystick for simulators or drives six servos, the ESP32-C3 SuperMini feeds a flight controller.</p>
 
   <p>
-    <a href="https://www.youtube.com/@hoardersam10"><img src="https://img.shields.io/badge/YouTube-Channel-FF0000?logo=youtube&amp;logoColor=white" alt="YouTube channel" /></a>
     <img src="https://img.shields.io/badge/chip-ESP32--S3%20%7C%20ESP32--C3-111111" alt="ESP32-S3 and ESP32-C3" />
     <img src="https://img.shields.io/badge/input-ELRS%204.x-6f42c1" alt="ELRS 4.x" />
     <img src="https://img.shields.io/badge/output-USB%20joystick%20%7C%20PWM%20%7C%20CRSF-orange" alt="USB joystick, PWM and CRSF" />
@@ -189,8 +188,6 @@ flasher writes them with an update.
 </details>
 
 ## Reading a radio with an ESP32-C3
-
-[![ESP32-C3 reader receiving a LiteRadio 3](esp32c3-reader/docs/demo.webp)](esp32c3-reader/)
 
 [esp32c3-reader/](esp32c3-reader/) shows a radio's sticks, switches and raw packets live on a computer.
 It is a bench tool, separate from the receivers described here.

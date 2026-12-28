@@ -4,12 +4,10 @@ Reads the sticks and switches of an ExpressLRS 4.x radio live with an ESP32-C3 a
 computer, next to a simulated drone and the raw packets they come from. The ESP32-C3 has no LoRa hardware: it records raw
 samples with its Wi-Fi receiver, and the computer decodes them.
 
-[![The reader receiving a LiteRadio 3](docs/demo.webp)](https://github.com/misaelzapata/ChiplessLRS/blob/main/esp32c3-reader/docs/demo.mp4)
-
 This fork changed the reader for ExpressLRS 4.x. That was tested in simulation only. The clips and
 measurements here are from the original with ExpressLRS 3.x.
 
-Everything shown was received over the air from a BETAFPV LiteRadio 3. [Full video, 48 seconds](https://github.com/misaelzapata/ChiplessLRS/blob/main/esp32c3-reader/docs/demo.mp4).
+Everything shown was received over the air from a BETAFPV LiteRadio 3.
 
 ## What the window shows
 
