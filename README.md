@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="assets/logo.webp" alt="Hoarder Aerospace ChiplessLRS animated logo" width="640" />
+  <img src="assets/banner.png" alt="ChiplessLRS, Der RC-Modellbauer" width="100%" />
 
   <p><strong>An ExpressLRS receiver with no radio chip</strong></p>
   <p>An ESP32 receives ExpressLRS 2.4 GHz packets with its own Wi-Fi radio.<br>The XIAO ESP32-S3 is a USB joystick for simulators or drives six servos, the ESP32-C3 SuperMini feeds a flight controller.</p>
@@ -10,11 +10,7 @@
     <img src="https://img.shields.io/badge/output-USB%20joystick%20%7C%20PWM%20%7C%20CRSF-orange" alt="USB joystick, PWM and CRSF" />
   </p>
 
-  <p>
-    <img src="assets/banner.jpg" alt="A standard ExpressLRS receiver with two chips next to ChiplessLRS on a XIAO ESP32-S3 with one chip" width="100%" />
-  </p>
-
-  <p><strong>The only hardware you need:</strong> <a href="https://link.amazon/B0fY0fiEX">Seeed Studio XIAO ESP32-S3 on Amazon</a>, or an <a href="https://tinyurl.com/C3superminii">ESP32-C3 SuperMini</a> board</p>
+  <p><strong>The only hardware you need:</strong> a Seeed Studio XIAO ESP32-S3 or an ESP32-C3 SuperMini board</p>
 </div>
 
 ---
@@ -213,8 +209,6 @@ transmitter follows the register use of [esp32-iq-tx](https://github.com/whstudi
 ChiplessLRS is not affiliated with the ExpressLRS project.
 
 Developed with help from ChatGPT Codex and Claude.
-
-As an Amazon Associate I earn from qualifying purchases.
 
 ## License
 
