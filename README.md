@@ -206,6 +206,21 @@ The two `boot` files are the first 36 KB of the full images, the bootloader and 
 flasher writes them with an update.
 </details>
 
+## Check the link code against ExpressLRS
+
+[host-test-elrs4/](host-test-elrs4/) compares `elrs_link.c` with the ExpressLRS sources on a computer, without a board.
+It needs a C and a C++ compiler and an ExpressLRS checkout:
+
+```
+git clone --branch 4.1.0 --depth 1 https://github.com/ExpressLRS/ExpressLRS.git
+sh host-test-elrs4/run.sh ExpressLRS
+```
+
+It ends with the number of checks and failures, `1798647 checks, 0 failures` for 4.1.0 and 4.2.0-RC1.
+Compared are the packet CRC, the hop sequence, the channels in Wide and Hybrid, the sync packet, the link
+statistics packet, and messages in both directions against ExpressLRS's own sender and receiver, also with
+lost packets. The LoRa decoders, the timing and the CRSF output are not part of it.
+
 ## Reading a radio with an ESP32-C3
 
 [esp32c3-reader/](esp32c3-reader/) shows a radio's sticks, switches and raw packets live on a computer.
@@ -218,6 +233,7 @@ It is a bench tool, separate from the receivers described here.
 | [esp-sdr-main/](esp-sdr-main/) | Firmware source; the receivers are in `main/targets/esp32s3/` and `main/targets/esp32c3/` |
 | [release/](release/) | Firmware images |
 | [web/](web/) | Browser flasher, published to GitHub Pages; preview it with `python web/serve.py` |
+| [host-test-elrs4/](host-test-elrs4/) | Check of the link code against the ExpressLRS sources, on a computer |
 | [esp32c3-reader/](esp32c3-reader/) | Live radio reader with raw packets and a simulated drone, for a computer with an ESP32-C3. Tested with a LiteRadio 3 |
 
 ## Credits
